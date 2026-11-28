@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/banner.png" alt="JOSE-Redact — 40.5 MB / 38.93M 参数 / 宏均 0.880 / 3.1 ms" width="100%"></p>
+
 <h1 align="center">JOSE-Redact</h1>
 
 <p align="center"><b>一个 40 MB 的文件，把中文、英文和源代码里的 PII 全部抠掉 —— 纯 CPU、纯离线、不要 PyTorch。</b></p>

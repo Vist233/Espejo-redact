@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/banner.png" alt="JOSE-Redact — 40.5 MB, 38.93M params, 0.880 macro-F1, 3.1 ms" width="100%"></p>
+
 <h1 align="center">JOSE-Redact</h1>
 
 <p align="center"><b>One 40 MB file that strips PII out of Chinese, English and source code — on CPU, offline, no PyTorch.</b></p>
