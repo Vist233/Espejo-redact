@@ -1,0 +1,4 @@
+# JOSE-Redact 端侧推理依赖（零 PyTorch / 零 transformers）
+numpy>=1.26.0
+onnxruntime>=1.19.0
+tokenizers>=0.20.0

@@ -1,0 +1,20 @@
+{
+  "model": "gpt-4o-mini",
+  "messages": [
+    {
+      "role": "user",
+      "content": "帮我调研一下华为 2025 年财报，结论发到 alice@corp.io；顺带把张明（身份证 11010519900307231X）的入职材料整理成待办。"
+    }
+  ],
+  "tool_call": {
+    "name": "http_request",
+    "arguments": {
+      "url": "https://api.internal.Example-Corp.cn/v1/query",
+      "headers": {
+        "Authorization": "Bearer sk-proj-abc12345678901234567890abcdef",
+        "X-Tenant-Id": "tenant-8891"
+      },
+      "note": "示例占位符不要脱敏：test@example.com / 127.0.0.1 / element_token / api_key_env"
+    }
+  }
+}
