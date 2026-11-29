@@ -98,6 +98,26 @@ python espejo.py -t "..." --threads 8                  # more CPU threads
 
 Two modes: **`doc`** (contracts, logs — aggressive recall) and **`chat`** (agent dialogue payloads).
 
+## Espejo vs alternatives
+
+| Alternative | Why Espejo exists anyway |
+|---|---|
+| **Microsoft Presidio** | Needs spaCy (560 MB+) and often Docker; Espejo is one 37.8 MB file plus three pip packages, trains code identifiers as negatives (0.12 FP per 1k chars of clean OSS code) and covers Chinese natively. |
+| **A 140M–280M PII model** ([Horizon](https://huggingface.co/Horizon-Labs/pii-redactor-small), [CheezOne](https://huggingface.co/CheezOne/pii-detector-cjk-small), [Piiranha](https://huggingface.co/iiiorg/piiranha-v1-detect-personal-information)) | 60–75% of their parameters sit in a 250k multilingual vocabulary trained on prose; Espejo prunes it losslessly to 45k, is ¼–⅟₁₇ the size, macro-leaks 4.7% vs 39.5–68.4%, and over-masks clean text 8–25× less. |
+| **Regex only (Presidio-lite / Magpie-style)** | Recall 0.571 F1 on Chinese PII, 0.000 on legal text — pattern-less names and addresses leak by construction. |
+
+## FAQ
+
+**Does it need PyTorch, Transformers, or a GPU?** No — `onnxruntime` + `tokenizers` + `numpy`, one 37.8 MB INT8 ONNX file, CPU only.
+
+**Does it catch pattern-less values like Chinese names inside code or logs?** Yes; that is what the neural layer is for (`pii_bench_zh` F1 0.987, leakage 1.7%; regex-only: 0.571 F1).
+
+**`doc` vs `chat` mode?** `doc` = aggressive recall for contracts/logs; `chat` = dialogue-tuned prompt prefix for agent/LLM payloads.
+
+**Can I trade recall for precision without retraining?** Yes — `o_logit_bias` / `min_score` in `runtime_config.json` are runtime knobs (shipped at −0.2 / 0.12).
+
+**License?** Not yet finalized; inference code provided as-is for evaluation.
+
 ## Honest limitations
 
 - Per-suite F1 is rank 1–3, not sweep-first everywhere (CheezOne edges `pii_bench_zh`/`redaction_bench`; Piiranha dominates its own training distribution `ai4privacy`).

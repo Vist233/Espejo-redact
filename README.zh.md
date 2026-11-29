@@ -50,6 +50,24 @@ python espejo.py -t "联系人：沈文博，手机 13910284476，邮箱 shenwb@
 
 两种模式：**`doc`**（合同/日志，激进召回）与 **`chat`**（Agent 对话载荷）。
 
+## 与替代方案对比
+
+| 替代方案 | Espejo 的存在理由 |
+|---|---|
+| **Microsoft Presidio** | 需要 spaCy（560 MB+）且常要 Docker；Espejo 是一个 37.8 MB 文件加三个 pip 包，把代码标识符训练为负例（干净开源代码误遮 0.12/千字符），原生支持中文 |
+| **140M–280M 竞品**（[Horizon](https://huggingface.co/Horizon-Labs/pii-redactor-small)、[CheezOne](https://huggingface.co/CheezOne/pii-detector-cjk-small)、[Piiranha](https://huggingface.co/iiiorg/piiranha-v1-detect-personal-information)） | 60–75% 参数在为散文训练的 250k 多语词表里；Espejo 无损剪枝到 45k，体积小 4–17 倍，宏泄漏 4.7% vs 39.5–68.4%，干净文本过遮少 8–25 倍 |
+| **纯正则** | 中文 PII 召回只有 0.571 F1，法律文本 0.000 —— 无固定模式的人名地址天然漏 |
+
+## 常见问题
+
+**需要 PyTorch / GPU 吗？** 不需要，只有 `onnxruntime` + `tokenizers` + `numpy`，CPU 推理。
+
+**代码/日志里的中文人名能抓吗？** 能，这正是神经层的价值（`pii_bench_zh` F1 0.987、泄漏 1.7%；纯正则只有 0.571）。
+
+**`doc` 和 `chat` 模式？** `doc` 面向合同/日志的激进召回；`chat` 面向 Agent/LLM 载荷的对话调优前缀。
+
+**不重训能调精度/召回平衡吗？** 能，`runtime_config.json` 里的 `o_logit_bias`/`min_score` 是运行时旋钮。
+
 ## 如实声明
 
 - 逐套件 F1 排名 1–3，并非全榜第一（CheezOne 在 `pii_bench_zh`/`redaction_bench` 略优；`ai4privacy` 是 Piiranha 同分布训练集）。

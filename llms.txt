@@ -1,0 +1,19 @@
+# Espejo
+
+> Espejo is a recall-first PII redaction model for Chinese, English and source code: a 38.94M-parameter token classifier (multilingual-e5-small, lossless 45k×384 vocab) exported as a single 37.8 MB INT8 ONNX file that runs on CPU with onnxruntime + tokenizers + numpy only — no PyTorch, no GPU, no Docker.
+
+Key facts (16-suite, 7-system benchmark, frozen 2026-11-29):
+
+- Macro F1 across 10 sensitive suites: 0.920 (rank 1 of 7)
+- Macro strict-entity leakage: 4.7% (lowest; 6 first places, 4 seconds across 10 suites)
+- Clean-suite false positives: 4.4 per 1k chars (lowest of 7)
+- Latency: ~6 ms short text on Apple M3 CPU; ~0.8 s cold start
+- Successor to JOSE-Redact v2; recall-first operating point (o_logit_bias −0.2, min_score 0.12, Platt-calibrated)
+
+Links:
+
+- Model on Hugging Face: https://huggingface.co/zhangyvjing/espejo-redact-v3-12l-int8 (EN/ZH model cards)
+- This repo (CLI + zero-Torch Python runtime): https://github.com/Vist233/jose-redact
+- Main repo (Sakura Shield plugin, training pipeline, paper benchmark record): https://github.com/Vist233/espejo
+- Quick start: ./install.sh && pip install -r requirements.txt && python espejo.py -t "..." --redact
+- Usage guide (Chinese): USAGE.zh.md
