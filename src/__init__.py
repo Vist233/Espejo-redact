@@ -1,1 +1,1 @@
-"""JOSE-Redact zero-Torch runtime (rules + ONNX engine + BIOES schema)."""
+"""Semantic Locator Phase 0 evaluation, architecture prototypes, and latency tools."""

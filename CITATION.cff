@@ -1,16 +1,17 @@
 cff-version: 1.2.0
-title: "JOSE-Redact v2: Lossless-Vocabulary-Surgery Edge PII Redactor (ZH/EN/Code)"
+title: "Espejo: Recall-First Edge PII Redactor for Chinese, English and Code (ZH/EN/Code)"
 message: "If you use this model, please cite it as below."
 type: software
 authors:
   - alias: zhangyvjing
 repository-code: "https://github.com/Vist233/jose-redact"
-url: "https://huggingface.co/zhangyvjing/jose-redact-v2-12l-int8"
+url: "https://huggingface.co/zhangyvjing/espejo-redact-v3-12l-int8"
 abstract: >-
-  38.93M-parameter, 40.5 MB ONNX INT8 sequence-labelling model that detects and masks
+  38.94M-parameter, 37.8 MB ONNX INT8 sequence-labelling model that detects and masks
   personally identifiable information in Chinese, English and source code on CPU
-  (onnxruntime + tokenizers + numpy only). 9-suite macro span-overlap F1 0.880,
-  3.1 ms per short Chinese text on an Apple M3.
+  (onnxruntime + tokenizers + numpy only). 16-suite macro span-overlap F1 0.920,
+  macro strict-entity leakage 4.7% (lowest or second-lowest on all 10 sensitive
+  suites), ~6 ms per short text on an Apple M3.
 keywords:
   - pii
   - redaction
@@ -20,5 +21,5 @@ keywords:
   - token-classification
   - chinese
 license: LicenseRef-Other
-date-released: "2026-11-27"
-version: "2.0"
+date-released: "2026-11-29"
+version: "3.0"
