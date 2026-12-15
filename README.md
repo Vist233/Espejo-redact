@@ -81,7 +81,7 @@ python espejo.py -t "..." --threads 8                  # more CPU threads
 
 ## What it detects
 
-61 BIOES tags = `O` + 15 entity types × `B/I/E/S`, decoded with a constrained Viterbi that forbids illegal transitions. Layer-1 deterministic rules (regex + checksums + entropy) run first, the neural layer catches what rules cannot.
+61 BIOES tags = `O` + 15 entity types × `B/I/E/S`, decoded with a constrained Viterbi that forbids illegal transitions. Layer-1 deterministic rules (regex + checksums) run first, the neural layer catches what rules cannot.
 
 | Type | Covers |
 |---|---|

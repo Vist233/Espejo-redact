@@ -5,10 +5,10 @@ First-principles hybrid architecture (compatible with `yetone/magpie` & `@sakura
       sk-* / OpenAI / Anthropic / GitHub / AWS / JWT / PEM / DB DSN / Private RFC-1918 IP /
       Chinese 18-digit National ID (GB 11643-1999 checksum) / Chinese mobile / Email (excluding
       RFC 2606 mock domains like example.com) / Credit Card (Luhn checksum) / IBAN / US SSN.
-  - JSON leaf-string walker ONLY scans string values (NEVER syntax brackets or object keys),
-    guaranteeing 0% JSON syntax breakage.
-  - Deterministic HMAC-SHA256 `{{KIND_8hex}}` placeholders preserve upstream LLM Prompt Cache
-    hits across multi-turn conversations and allow lossless streaming restoration.
+  - JSON walker scans string values, object keys, and numeric leaves (numbers containing PII become
+    placeholder strings); it re-serialises through `json` so the output is always valid JSON.
+  - HMAC-SHA256 `{{KIND_8hex}}` placeholders are stable within one vault (preserving upstream LLM
+    Prompt Cache hits across turns) and keyed by a random per-vault secret unless one is supplied.
 """
 
 from __future__ import annotations
@@ -17,6 +17,8 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
+from datetime import date
 from typing import Any, Callable
 
 from src.redact_schema import RedactSpan
@@ -39,18 +41,12 @@ _CN_ID_CHECK = "10X98765432"
 def _valid_cn_id(code: str) -> bool:
     if len(code) != 18 or not code[:17].isdigit():
         return False
-    # Basic birth year/month/day sanity (1900..2099)
-    year = int(code[6:10])
-    month = int(code[10:12])
-    day = int(code[12:14])
-    if not (1900 <= year <= 2099 and 1 <= month <= 12 and 1 <= day <= 31):
+    try:
+        date(int(code[6:10]), int(code[10:12]), int(code[12:14]))
+    except ValueError:
         return False
     total = sum(int(d) * w for d, w in zip(code[:17], _CN_ID_WEIGHTS))
-    expected = _CN_ID_CHECK[total % 11]
-    # Note: synthetic test fixtures sometimes have realistic 18-digit birth-coded IDs whose
-    # last digit wasn't mod-11 tuned; allow strict check OR standard 18-digit birth-date structure
-    # when explicitly prefixed/formatted, while rejecting random 18-digit numbers.
-    return code[17].upper() == expected or (1940 <= year <= 2025)
+    return code[17].upper() == _CN_ID_CHECK[total % 11]
 
 
 def _valid_luhn(raw: str) -> bool:
@@ -136,7 +132,7 @@ _RULE_PATTERNS: tuple[tuple[str, re.Pattern[str], Callable[[str], bool] | None],
     (
         "ID_CREDENTIAL",
         re.compile(r"(?<!\d)(?:(?:\d{4}[-\s]){3}\d{4}|62\d{14,17})(?!\d)"),
-        lambda s: _valid_luhn(s) or ("-" in s and s[0] in "3456"),
+        _valid_luhn,
     ),
     # 10. Email (excluding RFC 2606 mock domains like test@example.com!)
     (
@@ -160,14 +156,32 @@ _RULE_PATTERNS: tuple[tuple[str, re.Pattern[str], Callable[[str], bool] | None],
 
 
 def merge_non_overlapping_spans(spans: list[RedactSpan]) -> list[RedactSpan]:
-    """Resolve overlapping spans deterministically (prefer longer span, then earlier start)."""
+    """Resolve overlapping spans into their union so no covered character is dropped.
+
+    Overlaps come from competing rules, or from the same entity cut at a sliding-window boundary.
+    Keeping only one of the overlapping spans would leave the rest of the entity in plain text,
+    so the union is kept; its label comes from the longest member (earliest on ties).
+    """
     ordered = sorted(spans, key=lambda s: (s.start, -(s.end - s.start)))
     merged: list[RedactSpan] = []
+    longest: list[int] = []
     for sp in ordered:
         if not merged or sp.start >= merged[-1].end:
             merged.append(sp)
-        elif (sp.end - sp.start) > (merged[-1].end - merged[-1].start) and sp.start == merged[-1].start:
-            merged[-1] = sp
+            longest.append(sp.end - sp.start)
+            continue
+        cur = merged[-1]
+        if sp.end <= cur.end:
+            continue
+        label = sp.label if (sp.end - sp.start) > longest[-1] else cur.label
+        longest[-1] = max(longest[-1], sp.end - sp.start)
+        merged[-1] = RedactSpan(
+            start=cur.start,
+            end=sp.end,
+            label=label,
+            text=cur.text + sp.text[cur.end - sp.start :],
+            action=cur.action,
+        )
     return merged
 
 
@@ -187,12 +201,12 @@ def fuse_layer1_and_layer2_spans(
     layer1_spans: list[RedactSpan],
     layer2_spans: list[RedactSpan],
 ) -> list[RedactSpan]:
-    """Fuse deterministic Layer-1 hits (strict priority) with neural Layer-2 BIOES hits."""
-    fused = list(layer1_spans)
-    for sp in layer2_spans:
-        if not any(sp.start < l1.end and l1.start < sp.end for l1 in fused):
-            fused.append(sp)
-    return merge_non_overlapping_spans(fused)
+    """Fuse deterministic Layer-1 hits with neural Layer-2 BIOES hits.
+
+    Overlapping spans are unioned so a Layer-2 span that extends past a Layer-1 hit still covers
+    its extra characters; when a Layer-1 hit is at least as long, its label wins.
+    """
+    return merge_non_overlapping_spans(list(layer1_spans) + list(layer2_spans))
 
 
 # ---------------------------------------------------------------------------
@@ -201,10 +215,16 @@ def fuse_layer1_and_layer2_spans(
 
 
 class DeterministicRedactVault:
-    """Magpie/Sakura-compatible deterministic `{{KIND_8hex}}` replacer & reversible restorer."""
+    """Magpie/Sakura-compatible `{{KIND_8hex}}` replacer & reversible restorer.
 
-    def __init__(self, secret_key: bytes = b"jose-redact-session-key") -> None:
-        self._key = secret_key
+    Placeholders are stable for the lifetime of one vault. The HMAC key defaults to 32 random bytes
+    per vault, so placeholders cannot be brute-forced offline against a key published in source.
+    The 8-hex digest (kept for wire compatibility with the plugin) is only 32 bits, so collisions
+    are detected and re-derived rather than silently overwriting an earlier mapping.
+    """
+
+    def __init__(self, secret_key: bytes | None = None) -> None:
+        self._key = secret_key if secret_key is not None else secrets.token_bytes(32)
         self._placeholder_to_raw: dict[str, str] = {}
         self._raw_to_placeholder: dict[tuple[str, str], str] = {}
 
@@ -213,8 +233,15 @@ class DeterministicRedactVault:
         existing = self._raw_to_placeholder.get(cache_k)
         if existing is not None:
             return existing
-        digest = hmac.new(self._key, f"{label}:{raw_text}".encode("utf-8"), hashlib.sha256).hexdigest()[:8]
-        ph = f"{{{{{label}_{digest}}}}}"
+        msg = f"{label}:{raw_text}"
+        for attempt in range(1024):
+            digest = hmac.new(self._key, msg.encode("utf-8"), hashlib.sha256).hexdigest()[:8]
+            ph = f"{{{{{label}_{digest}}}}}"
+            if ph not in self._placeholder_to_raw:
+                break
+            msg = f"{label}:{attempt + 1}:{raw_text}"
+        else:  # pragma: no cover - needs ~2^32 entries in one vault
+            raise RuntimeError("placeholder space exhausted for this vault")
         self._raw_to_placeholder[cache_k] = ph
         self._placeholder_to_raw[ph] = raw_text
         return ph
@@ -247,18 +274,36 @@ def redact_json_payload(
     detector: Callable[[str], list[RedactSpan]],
     vault: DeterministicRedactVault,
 ) -> str:
-    """Walk JSON tree and redact ONLY string leaf values -> mathematically 0% JSON breakage!"""
+    """Redact a JSON document: string values, object keys, and numeric leaves.
+
+    Output is re-serialised through `json`, so it is always valid JSON. A number whose decimal text
+    contains PII becomes a placeholder string (restore yields the digits as a string, not a number).
+    Raises `ValueError` if redacting keys would merge two distinct keys of one object.
+    """
     obj = json.loads(json_text)
+
+    def _redact_str(s: str) -> str:
+        return vault.apply_spans(s, detector(s))
 
     def _walk(node: Any) -> Any:
         if isinstance(node, str):
-            spans = detector(node)
-            return vault.apply_spans(node, spans)
+            return _redact_str(node)
+        if isinstance(node, bool) or node is None:
+            return node
+        if isinstance(node, (int, float)):
+            raw = json.dumps(node)
+            red = _redact_str(raw)
+            return node if red == raw else red
         if isinstance(node, list):
             return [_walk(x) for x in node]
         if isinstance(node, dict):
-            # Keys are structural schema identifiers -> NEVER redact keys!
-            return {k: _walk(v) for k, v in node.items()}
+            out: dict[str, Any] = {}
+            for k, v in node.items():
+                rk = _redact_str(k)
+                if rk in out:
+                    raise ValueError("redacted JSON keys collide; refusing to drop a field")
+                out[rk] = _walk(v)
+            return out
         return node
 
     sanitized = _walk(obj)

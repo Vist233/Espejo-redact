@@ -387,6 +387,45 @@ def select_nonoverlapping_spans(spans: list[dict[str, Any]]) -> list[dict[str, A
     return kept
 
 
+def merge_overlapping_spans(spans: list[dict[str, Any]], text: str) -> list[dict[str, Any]]:
+    """Privacy-preserving dedup: union every cluster of overlapping spans.
+
+    Unlike `select_nonoverlapping_spans` (kept for exact-match evaluation), no covered character is
+    ever dropped, so a high-confidence partial span cannot shrink a full entity and an entity cut at a
+    sliding-window boundary is stitched back together. The merged span takes its type and confidence
+    from its primary member: Layer-1 hits first, then the longest span, then the most confident.
+    `danger_floor` carries the highest danger of any absorbed member.
+    """
+    def _rank(sp: dict[str, Any]) -> tuple[Any, ...]:
+        return (sp.get("source") == "layer1", sp["end"] - sp["start"], float(sp.get("confidence", 1.0)))
+
+    def _danger(sp: dict[str, Any]) -> int:
+        return max(TYPE_DANGER.get(sp["type"], 3), int(sp.get("danger_floor", 0)))
+
+    clusters: list[list[dict[str, Any]]] = []
+    end = -1
+    for sp in sorted(spans, key=lambda s: (s["start"], -s["end"])):
+        if clusters and sp["start"] < end:
+            clusters[-1].append(sp)
+            end = max(end, sp["end"])
+        else:
+            clusters.append([sp])
+            end = sp["end"]
+
+    out: list[dict[str, Any]] = []
+    for members in clusters:
+        if len(members) == 1:
+            out.append(members[0])
+            continue
+        primary = max(members, key=_rank)
+        st = min(m["start"] for m in members)
+        en = max(m["end"] for m in members)
+        merged = dict(primary)
+        merged.update(start=st, end=en, text=text[st:en], danger_floor=max(_danger(m) for m in members))
+        out.append(merged)
+    return out
+
+
 def exact_metrics(gold: list[tuple[Any, ...]], pred: list[tuple[Any, ...]]) -> dict[str, Any]:
     g, p = set(gold), set(pred)
     tp = len(g & p)

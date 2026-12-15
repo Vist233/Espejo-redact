@@ -46,7 +46,7 @@ python espejo.py -t "联系人：沈文博，手机 13910284476，邮箱 shenwb@
 
 ## 识别范围
 
-61 个 BIOES 标签 = `O` + 15 类实体 × `B/I/E/S`，受限 Viterbi 解码禁止非法转移。Layer-1 确定性规则（正则 + 校验和 + 熵）先跑，神经层补规则抓不到的部分：`PERSON`（中英文人名）、`ORG_PRIVATE`（非公开公司/客户）、三类联系方式、四类证件/卡号/设备号、`LOCATION_EXACT`（街道级地址）、`DATE_BIRTH`、`MEDICAL`（诊断/用药）、`DOC_PROJECT_ID`（合同/项目编号）、`SECRET_TECH`（密钥/token/DSN/内网 IP）、`FINANCIAL_SENS`（未公开价格/工资）。
+61 个 BIOES 标签 = `O` + 15 类实体 × `B/I/E/S`，受限 Viterbi 解码禁止非法转移。Layer-1 确定性规则（正则 + 校验和）先跑，神经层补规则抓不到的部分：`PERSON`（中英文人名）、`ORG_PRIVATE`（非公开公司/客户）、三类联系方式、四类证件/卡号/设备号、`LOCATION_EXACT`（街道级地址）、`DATE_BIRTH`、`MEDICAL`（诊断/用药）、`DOC_PROJECT_ID`（合同/项目编号）、`SECRET_TECH`（密钥/token/DSN/内网 IP）、`FINANCIAL_SENS`（未公开价格/工资）。
 
 两种模式：**`doc`**（合同/日志，激进召回）与 **`chat`**（Agent 对话载荷）。
 

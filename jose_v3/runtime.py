@@ -15,7 +15,7 @@ from jose_v3.training.core import (
     COMMON_V2_MAP,
     TYPE_DANGER,
     decode_bioes_spans,
-    select_nonoverlapping_spans,
+    merge_overlapping_spans,
     utf16_offset,
 )
 from jose_v3.training.evaluation import structured_output
@@ -69,6 +69,11 @@ class V3OnnxDetector:
 
         cfg_path = path / "runtime_config.json"
         cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
+        cfg_sha = cfg.get("model_sha256")
+        if cfg_sha is not None and cfg_sha != self.model_sha256:
+            raise ValueError(
+                f"runtime_config.json is bound to model {str(cfg_sha)[:12]}..., but {model_file} is {self.model_sha256[:12]}..."
+            )
         self.tags: tuple[str, ...] = tuple(cfg.get("tags", BIOES_TAGS))
         self.o_logit_bias = float(o_logit_bias if o_logit_bias is not None else cfg.get("o_logit_bias", 0.0))
         self.min_score = float(min_score if min_score is not None else cfg.get("min_score", 0.0))
@@ -77,13 +82,17 @@ class V3OnnxDetector:
         self.calibration: dict[str, Any] | None = None
         if cal_path.exists():
             c = json.loads(cal_path.read_text(encoding="utf-8"))
-            if c.get("model_sha256") in (None, self.model_sha256):
+            # Fail closed: an unbound or mismatched calibration is ignored (status: uncalibrated).
+            if c.get("model_sha256") == self.model_sha256:
                 self.calibration = c
 
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = threads
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         self.session = ort.InferenceSession(str(model_path), sess_options=opts, providers=["CPUExecutionProvider"])
+        n_out = self.session.get_outputs()[0].shape[-1]
+        if isinstance(n_out, int) and n_out != len(self.tags):
+            raise ValueError(f"model emits {n_out} tags but runtime config lists {len(self.tags)}")
 
     def _encode(self, text: str) -> tuple[list[int], list[tuple[int, int]]]:
         enc = self.tokenizer.encode(text, add_special_tokens=False)
@@ -119,9 +128,13 @@ class V3OnnxDetector:
                 # Map legacy v2 rule label to canonical v3 type accurately
                 raw = sp.text.strip()
                 compact = raw.replace("-", "").replace(" ", "")
+                danger_floor = 0
                 if sp.label == "SECRET_TECH":
                     if re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?", raw):
+                        # v3 taxonomy files IPs under ID_DEVICE, but Layer-1 only matches private
+                        # RFC-1918 addresses: keep their SECRET_TECH danger so policy is not downgraded.
                         v3_type = "ID_DEVICE"
+                        danger_floor = TYPE_DANGER["SECRET_TECH"]
                     else:
                         v3_type = "SECRET_TECH"
                 elif sp.label == "CONTACT":
@@ -142,6 +155,7 @@ class V3OnnxDetector:
                         "raw_score": 1.0,
                         "confidence": 1.0,
                         "source": "layer1",
+                        "danger_floor": danger_floor,
                     }
                 )
 
@@ -171,15 +185,12 @@ class V3OnnxDetector:
             )
             l2_spans.extend(decoded)
 
-        l2_clean = select_nonoverlapping_spans(l2_spans)
-        combined = list(l1_spans)
-        for sp in l2_clean:
-            if not any(sp["start"] < l1["end"] and l1["start"] < sp["end"] for l1 in combined):
-                combined.append(sp)
-        combined = select_nonoverlapping_spans(_filter_placeholders(text, combined))
+        # Union overlapping hits (cross-window fragments, L1 vs L2) instead of keeping just one, so
+        # no character an overlapping detector flagged is released in plain text.
+        combined = merge_overlapping_spans(_filter_placeholders(text, l1_spans + l2_spans), text)
         for sp in combined:
             sp["label_v2"] = COMMON_V2_MAP.get(sp["type"], "DOC_PROJECT_ID")
-            sp["danger"] = TYPE_DANGER.get(sp["type"], 3)
+            sp["danger"] = max(TYPE_DANGER.get(sp["type"], 3), int(sp.pop("danger_floor", 0)))
         return combined
 
     def detect(self, text: str, mode: str = "doc", unit: str = "unicode_codepoint") -> dict[str, Any]:

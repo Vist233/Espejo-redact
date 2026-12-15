@@ -39,12 +39,22 @@ for entry in "${FILES[@]}"; do
     fi
   fi
   echo "  ↓ $name"
-  curl -fL --retry 3 --retry-delay 2 -C - -o "$out" "$BASE/$name"
-  have="$(sha256sum_bin < "$out" | awk '{print $1}')"
+  # Download to a temp file and only move it into place once the hash matches, so a corrupt or
+  # stale file never blocks the next run (resuming onto a wrong file just preserves the error).
+  tmp="$out.part"
+  rm -f "$tmp"
+  if ! curl -fL --retry 3 --retry-delay 2 -o "$tmp" "$BASE/$name"; then
+    rm -f "$tmp"
+    echo "错误: $name 下载失败；请重试或检查网络" >&2
+    exit 1
+  fi
+  have="$(sha256sum_bin < "$tmp" | awk '{print $1}')"
   if [[ "$have" != "$want" ]]; then
+    rm -f "$tmp"
     echo "错误: $name sha256 不匹配；请重试或检查网络" >&2
     exit 1
   fi
+  mv -f "$tmp" "$out"
 done
 
 cat <<EOF

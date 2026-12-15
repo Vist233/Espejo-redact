@@ -27,7 +27,7 @@ def main() -> None:
     ap.add_argument("--redact", action="store_true", help="print masked text instead of JSON")
     args = ap.parse_args()
 
-    if args.text:
+    if args.text is not None:
         text = args.text
     elif args.file:
         text = Path(args.file).read_text(encoding="utf-8")
